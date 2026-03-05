@@ -1,11 +1,13 @@
-import { useEffect, useState, useMemo } from 'react'
-import reactLogo from './assets/react.svg'
+import { useEffect, useState } from 'react'
 import './App.css'
 import init, { Point, solve_p_dispersion } from '../pkg/p_dispersion'
 import { assignStudentsToSeats, getForbiddenPairs, type Student, type ExamRecord, type Assignment } from './utils/graphColoring'
 import { SeatingVisualization } from './components/SeatingVisualization'
+import { CsvImport } from './components/CsvImport'
 
-const generateClassRoster = (count: number): Student[] => 
+// Default roster used when no CSV is loaded
+const DEFAULT_SEAT_COUNT = 12;
+const generateClassRoster = (count: number): Student[] =>
     Array.from({ length: count }, (_, i) => ({
         id: String(i + 1),
         name: `Student ${i + 1}`
@@ -14,117 +16,162 @@ const generateClassRoster = (count: number): Student[] =>
 function App() {
     // Configuration State
     const [historyLimit, setHistoryLimit] = useState(3);
-    const [seatCount, setSeatCount] = useState(12);
     const [rows, setRows] = useState(5);
     const [cols, setCols] = useState(5);
 
+    // Roster — replaced by CSV upload
+    const [classRoster, setClassRoster] = useState<Student[]>(generateClassRoster(DEFAULT_SEAT_COUNT));
+
+    // Seat count driven by roster size, capped to available seats
+    const seatCount = Math.min(classRoster.length, rows * cols);
+
     // App State
-    const [result, setResult] = useState("Click me!");
-    const [status, setStatus] = useState("Initializing...");
+    const [status, setStatus] = useState('Click "Run New Exam Assignment" to start.');
     const [history, setHistory] = useState<ExamRecord[]>([]);
     const [currentAssignments, setCurrentAssignments] = useState<Assignment[]>([]);
     const [examCounter, setExamCounter] = useState(1);
 
-    const classRoster = useMemo(() => generateClassRoster(seatCount), [seatCount]);
-    
-    const generatePoints = () => Array.from({ length: rows * cols }, (_, i) => 
+    const generatePoints = () => Array.from({ length: rows * cols }, (_, i) =>
         new Point(Math.floor(i / cols), i % cols)
     );
 
-    const solve_problem = () => {
-        setResult(`P-Dispersion for ${rows}x${cols} choosing ${seatCount} seats: ${solve_p_dispersion(generatePoints(), seatCount).join(', ')}`);
-    };
-
     const runGraphColoringExam = () => {
-        setStatus("Running exam assignment...");
-        
+        setStatus('Running exam assignment…');
+
         const allPoints = generatePoints();
         const optimalSeats = Array.from(solve_p_dispersion(allPoints, seatCount)).map(i => allPoints[i]);
         const assignment = assignStudentsToSeats(optimalSeats, classRoster, getForbiddenPairs(history, historyLimit));
 
         const conflictCount = assignment.filter(a => a.hasConflict).length;
-        
+
         setHistory([...history, { id: examCounter, assignments: assignment }]);
         setCurrentAssignments(assignment);
-        
+
         if (conflictCount > 0) {
             setStatus(`⚠ Exam ${examCounter} assigned with ${conflictCount} conflict(s)!`);
         } else {
             setStatus(`✓ Exam ${examCounter} assigned successfully!`);
         }
-        
+
         setExamCounter(examCounter + 1);
     };
 
     useEffect(() => { init(); }, []);
 
     return (
-        <>
-            <div>
-                <a href="https://react.dev" target="_blank">
-                    <img src={reactLogo} className="logo react" alt="React logo" />
-                </a>
-            </div>
-            <h1>Student Exam Seating with Graph Coloring</h1>
-            
-            <div className="card">
-                <h2>Configuration</h2>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', maxWidth: '600px', margin: '0 auto' }}>
+        <div style={{ maxWidth: 900, margin: '0 auto', padding: '2rem', fontFamily: 'system-ui, sans-serif' }}>
+            <h1 style={{ textAlign: 'center', marginBottom: '0.25rem' }}>🎓 Exam Seating Allocation</h1>
+            <p style={{ textAlign: 'center', color: '#9ca3af', marginTop: 0, marginBottom: '2rem' }}>
+                P-Dispersion · Graph Coloring · CSV Import/Export
+            </p>
+
+            {/* ── Student Roster ───────────────────────────────── */}
+            <CsvImport
+                onStudentsLoaded={setClassRoster}
+                studentCount={classRoster.length}
+            />
+
+            {/* ── Grid Configuration ───────────────────────────── */}
+            <div style={cardStyle}>
+                <h2 style={{ marginTop: 0 }}>⚙ Configuration</h2>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '1rem' }}>
+                    {[
+                        { id: 'rows', label: 'Rows', min: 1, max: 20, value: rows, set: setRows },
+                        { id: 'cols', label: 'Columns', min: 1, max: 20, value: cols, set: setCols },
+                        { id: 'history', label: 'History Limit', min: 0, max: 10, value: historyLimit, set: setHistoryLimit },
+                    ].map(({ id, label, min, max, value, set }) => (
+                        <div key={id} style={{ textAlign: 'left' }}>
+                            <label htmlFor={id} style={{ display: 'block', marginBottom: 4, fontSize: '0.85em', color: '#9ca3af' }}>
+                                {label}
+                            </label>
+                            <input
+                                id={id}
+                                type="number"
+                                min={min}
+                                max={max}
+                                value={value}
+                                onChange={e => set(Number(e.target.value))}
+                                style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid #3b3b5c', background: '#12121f', color: '#fff', fontSize: '1em' }}
+                            />
+                        </div>
+                    ))}
                     <div style={{ textAlign: 'left' }}>
-                        <label htmlFor="rows">Rows: </label>
-                        <input id="rows" type="number" min="1" max="20" value={rows} onChange={(e) => setRows(Number(e.target.value))} style={{ width: '80px', padding: '4px' }} />
-                    </div>
-                    <div style={{ textAlign: 'left' }}>
-                        <label htmlFor="cols">Columns: </label>
-                        <input id="cols" type="number" min="1" max="20" value={cols} onChange={(e) => setCols(Number(e.target.value))} style={{ width: '80px', padding: '4px' }} />
-                    </div>
-                    <div style={{ textAlign: 'left' }}>
-                        <label htmlFor="seats">Seat Count: </label>
-                        <input id="seats" type="number" min="1" max={rows * cols} value={seatCount} onChange={(e) => setSeatCount(Number(e.target.value))} style={{ width: '80px', padding: '4px' }} />
-                    </div>
-                    <div style={{ textAlign: 'left' }}>
-                        <label htmlFor="history">History Limit: </label>
-                        <input id="history" type="number" min="0" max="10" value={historyLimit} onChange={(e) => setHistoryLimit(Number(e.target.value))} style={{ width: '80px', padding: '4px' }} />
+                        <label style={{ display: 'block', marginBottom: 4, fontSize: '0.85em', color: '#9ca3af' }}>
+                            Seats to Use
+                        </label>
+                        <div style={{ padding: '6px 8px', borderRadius: 6, background: '#12121f', border: '1px solid #3b3b5c', color: '#86efac', fontWeight: 700 }}>
+                            {seatCount} / {rows * cols}
+                        </div>
                     </div>
                 </div>
+                <p style={{ marginBottom: 0, marginTop: '0.75rem', fontSize: '0.85em', color: '#9ca3af' }}>
+                    Students: <strong style={{ color: '#fff' }}>{classRoster.length}</strong> &nbsp;·&nbsp;
+                    Grid: <strong style={{ color: '#fff' }}>{rows}×{cols}</strong> ({rows * cols} cells) &nbsp;·&nbsp;
+                    Seats assigned: <strong style={{ color: '#fff' }}>{seatCount}</strong>
+                </p>
             </div>
 
-            <div className="card">
-                <h2>P-Dispersion Test</h2>
-                <button onClick={() => solve_problem()}>
-                    {result}
+            {/* ── Assignment ───────────────────────────────────── */}
+            <div style={cardStyle}>
+                <h2 style={{ marginTop: 0 }}>🧩 Graph Coloring Assignment</h2>
+                <p style={{ color: '#9ca3af', marginTop: 0 }}><strong style={{ color: '#fff' }}>Status:</strong> {status}</p>
+                <button
+                    onClick={runGraphColoringExam}
+                    style={{ background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 8, padding: '0.6rem 1.4rem', cursor: 'pointer', fontWeight: 700, fontSize: '1em', marginBottom: '1.5rem' }}
+                >
+                    ▶ Run New Exam Assignment
                 </button>
-            </div>
-
-            <div className="card">
-                <h2>Graph Coloring Assignment</h2>
-                <p><strong>Status:</strong> {status}</p>
-                <p>Students: {classRoster.length} | Seats: {seatCount} | History: {historyLimit} exams</p>
-                <button onClick={runGraphColoringExam} style={{ marginBottom: '1rem' }}>Run New Exam Assignment</button>
 
                 {!!currentAssignments.length && (
                     <>
-                        <SeatingVisualization rows={rows} cols={cols} assignments={currentAssignments} />
-                        <div style={{ textAlign: 'left', marginTop: '1rem' }}>
-                            <h3>Current Assignment:</h3>
-                            <ul>{currentAssignments.map((a, i) => <li key={i} style={{ color: a.hasConflict ? '#f44336' : 'inherit' }}>{a.student.name} → ({a.point.x}, {a.point.y}){a.hasConflict ? ' ⚠️' : ''}</li>)}</ul>
-                        </div>
+                        <SeatingVisualization
+                            rows={rows}
+                            cols={cols}
+                            assignments={currentAssignments}
+                            examId={examCounter - 1}
+                        />
+
+                        <details style={{ marginTop: '1rem', textAlign: 'left' }}>
+                            <summary style={{ cursor: 'pointer', color: '#9ca3af', fontSize: '0.9em' }}>
+                                Current assignment list ({currentAssignments.length} students)
+                            </summary>
+                            <ul style={{ marginTop: '0.5rem', paddingLeft: '1.2rem' }}>
+                                {currentAssignments.map((a, i) => (
+                                    <li key={i} style={{ color: a.hasConflict ? '#f87171' : '#d1d5db', fontSize: '0.88em' }}>
+                                        {a.student.name} → row {a.point.x}, col {a.point.y}
+                                        {a.hasConflict ? ' ⚠️ conflict' : ''}
+                                    </li>
+                                ))}
+                            </ul>
+                        </details>
                     </>
                 )}
 
                 {!!history.length && (
-                    <div style={{ textAlign: 'left', marginTop: '1rem' }}>
-                        <h3>Exam History ({history.length}):</h3>
-                        <ul>{history.map(e => <li key={e.id}><strong>Exam {e.id}:</strong> {e.assignments.length} students</li>)}</ul>
-                    </div>
+                    <details style={{ marginTop: '1rem', textAlign: 'left' }}>
+                        <summary style={{ cursor: 'pointer', color: '#9ca3af', fontSize: '0.9em' }}>
+                            Exam history ({history.length})
+                        </summary>
+                        <ul style={{ marginTop: '0.5rem', paddingLeft: '1.2rem' }}>
+                            {history.map(e => (
+                                <li key={e.id} style={{ fontSize: '0.88em', color: '#d1d5db' }}>
+                                    <strong>Exam {e.id}:</strong> {e.assignments.length} students
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
                 )}
             </div>
-
-            <p className="read-the-docs">
-                Click "Run New Exam Assignment" to assign students to optimal seats while respecting historical constraints
-            </p>
-        </>
-    )
+        </div>
+    );
 }
+
+const cardStyle: React.CSSProperties = {
+    background: '#1e1e2e',
+    border: '1px solid #3b3b5c',
+    borderRadius: '10px',
+    padding: '1.5rem',
+    marginBottom: '1rem',
+};
 
 export default App
